@@ -5,16 +5,16 @@ from typing import Literal
 
 import numpy as np
 
-from meridian import construct
+from meridian import baseline, construct
 from meridian.models import Order, PlanRequest, PlanResponse, Reason, Run, Stop, Unassigned
 from meridian.schedule import metrics as compute_metrics
 from meridian.schedule import simulate_day
 from meridian.settings import PlanConfig
 
-Strategy = Literal["greedy"]
+Strategy = Literal["baseline", "greedy"]
 Travel = Callable[[list[tuple[float, float]]], np.ndarray]  # (lat, lng) points -> minutes
 
-BUILDERS = {"greedy": construct.build}
+BUILDERS = {"baseline": baseline.build, "greedy": construct.build}
 
 
 def plan(request: PlanRequest, strategy: Strategy, travel: Travel, cfg: PlanConfig) -> PlanResponse:

@@ -29,28 +29,28 @@ def reasons(response):
     return {u.order_id: u.reason for u in response.unassigned}
 
 
-@pytest.mark.parametrize("strategy", ["greedy"])
+@pytest.mark.parametrize("strategy", ["greedy", "baseline"])
 def test_order_larger_than_every_vehicle(strategy):
     request = request_of([make_order("big", size=3)], [make_driver(capacity=2)])
     response = plan(request, strategy, fake_travel([[0, 10], [10, 0]]), CFG)
     assert reasons(response) == {"big": "EXCEEDS_ALL_CAPACITY"}
 
 
-@pytest.mark.parametrize("strategy", ["greedy"])
+@pytest.mark.parametrize("strategy", ["greedy", "baseline"])
 def test_fridge_order_too_far_even_alone(strategy):
     request = request_of([make_order("far", refrigerated=True)])
     response = plan(request, strategy, fake_travel([[0, 53], [53, 0]]), CFG)  # 53 + 3 > 55
     assert reasons(response) == {"far": "REFRIGERATED_UNREACHABLE"}
 
 
-@pytest.mark.parametrize("strategy", ["greedy"])
+@pytest.mark.parametrize("strategy", ["greedy", "baseline"])
 def test_order_placed_too_late_for_any_shift(strategy):
     request = request_of([make_order("late", placed_at=930)])  # ready 940, back after 960
     response = plan(request, strategy, fake_travel([[0, 10], [10, 0]]), CFG)
     assert reasons(response) == {"late": "NO_SHIFT_FITS"}
 
 
-@pytest.mark.parametrize("strategy", ["greedy"])
+@pytest.mark.parametrize("strategy", ["greedy", "baseline"])
 def test_second_order_finds_the_day_full(strategy):
     # Each order fits alone (back 529), but no 80-minute shift fits both,
     # whether as two runs (back 578) or one run (back 563).
