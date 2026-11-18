@@ -1,0 +1,34 @@
+[project]
+name = "meridian"
+version = "0.1.0"
+description = "Delivery route planner for a pharmacy: multi-trip routing with capacity, promises and a refrigerated time limit."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "httpx>=0.28.1",
+    "numpy>=2.5.5",
+    "pydantic>=2.14.3",
+    "pydantic-settings>=2.16.3",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-m \"not integration\""
+markers = ["integration: needs a running OSRM (docker compose up -d osrm)"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.5",
+]
