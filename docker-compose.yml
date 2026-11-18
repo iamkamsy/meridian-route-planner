@@ -1,0 +1,29 @@
+x-osrm-image: &osrm-image ghcr.io/project-osrm/osrm-backend:v26.11.0-debian
+
+services:
+  # One-shot: builds the Houston routing graph into the volume. Skips itself once built.
+  osrm-prep:
+    image: *osrm-image
+    entrypoint: ["bash", "/prepare.sh"]
+    volumes:
+      - osrm-data:/data
+      - ./osrm/prepare.sh:/prepare.sh:ro
+
+  osrm:
+    image: *osrm-image
+    command: osrm-routed --algorithm mld --max-table-size 1000 /data/houston.osrm
+    ports:
+      - "5000:5000"
+    volumes:
+      - osrm-data:/data
+    depends_on:
+      osrm-prep:
+        condition: service_completed_successfully
+    healthcheck:
+      # The image has no curl, so check the port with bash's /dev/tcp.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/5000"]
+      interval: 5s
+      retries: 12
+
+volumes:
+  osrm-data:
