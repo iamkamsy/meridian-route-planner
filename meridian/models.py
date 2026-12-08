@@ -183,10 +183,14 @@ class PlanResponse(BaseModel):
 
 
 class ReplanRequest(PlanRequest):
-    """The day's full order list (original + new), the current time and the plan so far."""
+    """The day's full order list (original + new), the current time and the plan so far.
+
+    offline names drivers who stop at now: a run they are out on is finished, they take no new one.
+    """
 
     now: Minutes
     previous_plan: PlanResponse
+    offline: list[str] = []
 
     @model_validator(mode="after")
     def _consistent_with_previous_plan(self):
@@ -198,6 +202,11 @@ class ReplanRequest(PlanRequest):
         unknown = ({r.driver_id for r in self.previous_plan.runs} - drivers) | (planned - orders)
         if unknown:
             raise ValueError(f"previous_plan names unknown IDs: {', '.join(sorted(unknown))}")
+
+        if strangers := sorted(set(self.offline) - drivers):
+            raise ValueError(f"offline names unknown drivers: {', '.join(strangers)}")
+        if drivers <= set(self.offline):
+            raise ValueError("every driver is offline: at least one must stay on shift")
 
         early = [o.id for o in self.orders if o.id not in planned and o.placed_at > self.now]
         if early:
