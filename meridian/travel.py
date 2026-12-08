@@ -10,7 +10,10 @@ def matrix(points: list[tuple[float, float]], url: str) -> np.ndarray:
     One /table call. Seconds are rounded up so ETAs err late, never early.
     """
     coords = ";".join(f"{lng},{lat}" for lat, lng in points)  # OSRM wants lng,lat
-    resp = httpx.get(f"{url}/table/v1/driving/{coords}", params={"annotations": "duration"})
+    # A 200-order table takes ~5 s with MLD, past httpx's 5 s default.
+    resp = httpx.get(
+        f"{url}/table/v1/driving/{coords}", params={"annotations": "duration"}, timeout=60
+    )
     resp.raise_for_status()
 
     seconds = np.array(resp.json()["durations"], dtype=float)  # null (no route) becomes NaN
