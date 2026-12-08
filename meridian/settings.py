@@ -17,7 +17,7 @@ class PlanConfig:
     load_run: int = 5  # loading minutes per run
     load_order: int = 1  # extra loading minutes per order
     fridge_limit: int = 60  # the letter's refrigerated limit
-    fridge_buffer: int = 5  # the planner aims for limit - buffer
+    fridge_buffer: int = 10  # the planner aims for limit - buffer: chosen by eval/sweeps.py
     promise_slack: int = 30  # cushion in promised_by: measured by eval/sweeps.py
     max_passes: int = 50  # cap on improvement passes
 

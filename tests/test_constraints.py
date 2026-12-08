@@ -55,7 +55,7 @@ def test_order_larger_than_every_vehicle(strategy):
 @pytest.mark.parametrize("strategy", ["baseline", "greedy", "full"])
 def test_fridge_order_too_far_even_alone(strategy):
     request = request_of([make_order("far", refrigerated=True)])
-    response = plan(request, strategy, fake_travel([[0, 53], [53, 0]]), CFG)  # 53 + 3 > 55
+    response = plan(request, strategy, fake_travel([[0, 48], [48, 0]]), CFG)  # 48 + 3 > 50
     assert reasons(response) == {"far": "REFRIGERATED_UNREACHABLE"}
 
 

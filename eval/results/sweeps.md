@@ -7,7 +7,7 @@ Promise slack, 50 orders:
 | 15 | 49.2 ± 13.4 |
 | 30 | 4.8 ± 9.7 |
 | 45 | 3.2 ± 7.2 |
-| 60 | 0.0 ± 0.0 |
+| 60 | 1.6 ± 3.6 |
 
 Smallest slack with a late rate ≤ 5%: 30.
 

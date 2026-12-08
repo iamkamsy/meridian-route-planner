@@ -23,7 +23,7 @@ def test_without_noise_the_replay_is_the_plan():
     lates = [s.late_min for run in response.runs for s in run.stops]
     assert stats.expected_late == response.metrics.late_count
     assert stats.p95_worst_late == max(lates)
-    assert stats.fridge_breach_rate == 0  # the plan keeps a 5-minute buffer under the limit
+    assert stats.fridge_breach_rate == 0  # the plan keeps a 10-minute buffer under the limit
 
 
 def test_same_seed_gives_the_same_statistics():

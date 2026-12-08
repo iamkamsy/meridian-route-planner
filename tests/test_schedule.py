@@ -26,7 +26,7 @@ def test_worked_example_minute_for_minute():
     assert day.departures == [507, 556]
     assert day.returns == [548, 608]
     assert day.stops == [
-        StopTime(A, 519, 522, 0),  # fridge clock: 522 - 507 = 15 of 55
+        StopTime(A, 519, 522, 0),  # fridge clock: 522 - 507 = 15 of 50
         StopTime(B, 531, 534, 0),
         StopTime(C, 566, 569, 0),
         StopTime(D, 576, 579, 0),
@@ -68,12 +68,12 @@ def fridge_day(minutes_to_customer):
     return simulate_day(make_driver(), [[1]], T, orders, CFG)
 
 
-def test_fridge_stop_at_exactly_55_minutes_passes():
-    assert fridge_day(52).violations == []  # 52 drive + 3 handoff = 55
+def test_fridge_stop_at_exactly_50_minutes_passes():
+    assert fridge_day(47).violations == []  # 47 drive + 3 handoff = 60 - 10 buffer
 
 
-def test_fridge_stop_at_56_minutes_fails():
-    assert fridge_day(53).violations == [("FRIDGE", 1)]
+def test_fridge_stop_at_51_minutes_fails():
+    assert fridge_day(48).violations == [("FRIDGE", 1)]
 
 
 def test_shift_end_violation_is_reported():
