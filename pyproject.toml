@@ -5,10 +5,12 @@ description = "Delivery route planner for a pharmacy: multi-trip routing with ca
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "fastapi>=0.165.0",
     "httpx>=0.28.1",
     "numpy>=2.5.5",
     "pydantic>=2.14.3",
     "pydantic-settings>=2.16.3",
+    "uvicorn>=0.54.0",
 ]
 
 [tool.uv]

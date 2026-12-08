@@ -5,6 +5,7 @@ evaluation can build one directly. PlanConfig's defaults are the single source o
 """
 
 from dataclasses import dataclass
+from functools import cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -24,7 +25,7 @@ class PlanConfig:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    osrm_url: str = "http://osrm:5000"
+    osrm_url: str = "http://localhost:5000"  # docker compose sets http://osrm:5000 for app
     prep_minutes: int = PlanConfig.prep
     service_minutes: int = PlanConfig.service
     load_run_minutes: int = PlanConfig.load_run
@@ -45,3 +46,9 @@ class Settings(BaseSettings):
             promise_slack=self.promise_slack_minutes,
             max_passes=self.max_passes,
         )
+
+
+@cache
+def get_settings() -> Settings:
+    """Read .env once per process."""
+    return Settings()

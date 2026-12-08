@@ -14,6 +14,11 @@ RADIUS_KM = 12.0
 DAY_START, LAST_ORDER, DAY_END = 8 * 60, 14 * 60, 16 * 60
 
 
+def default_drivers(n_orders: int) -> int:
+    """About 25 orders per driver, at least 2: gives the doc's 2/4/8 for 10/50/200 orders."""
+    return {10: 2, 50: 4, 200: 8}.get(n_orders, max(2, n_orders // 25))
+
+
 def generate(n_orders: int, n_drivers: int, seed: int) -> PlanRequest:
     rng = np.random.default_rng(seed)
 

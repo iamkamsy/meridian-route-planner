@@ -1,7 +1,13 @@
 """The OSRM client. The only code that talks to OSRM; the solver just receives the matrix."""
 
+from collections.abc import Callable
+from functools import partial
+from typing import NamedTuple
+
 import httpx
 import numpy as np
+
+from meridian.settings import get_settings
 
 Points = list[tuple[float, float]]  # (lat, lng)
 
@@ -22,6 +28,29 @@ def matrix(points: Points, url: str) -> np.ndarray:
     if np.isnan(seconds).any():
         raise ValueError("OSRM found no road route between some points")
     return np.ceil(seconds / 60).astype(np.int32)
+
+
+def route(points: Points, url: str) -> dict:
+    """The road path through points in order, as a GeoJSON LineString for the map."""
+    coords = ";".join(f"{lng},{lat}" for lat, lng in points)
+    resp = httpx.get(
+        f"{url}/route/v1/driving/{coords}",
+        params={"overview": "full", "geometries": "geojson"},
+        timeout=60,
+    )
+    resp.raise_for_status()
+    return resp.json()["routes"][0]["geometry"]
+
+
+class Travel(NamedTuple):
+    matrix: Callable[[Points], np.ndarray]
+    route: Callable[[Points], dict]
+
+
+def get_travel() -> Travel:
+    """FastAPI dependency: the real OSRM client. API tests override it with a fake."""
+    url = get_settings().osrm_url
+    return Travel(partial(matrix, url=url), partial(route, url=url))
 
 
 def straight_line(points: Points) -> np.ndarray:
