@@ -36,11 +36,14 @@ export const getScenario = (size: number, seed: number) =>
 export const postPlan = (request: PlanRequest, strategy: Strategy) =>
   call<Plan>(`/api/plan?strategy=${strategy}`, request);
 
-export const postReplan = (request: PlanRequest, now: string, previous_plan: Plan) =>
-  call<Plan>("/api/replan", { ...request, now, previous_plan });
+export const postReplan = (request: PlanRequest, now: string, previous_plan: Plan, offline: string[]) =>
+  call<Plan>("/api/replan", { ...request, now, previous_plan, offline });
 
 // "2026-11-24T09:15:00-06:00" -> "09:15": the wall-clock time as the API wrote it.
 export const hhmm = (iso: string) => iso.slice(11, 16);
+
+// "2026-11-24T09:15:00-06:00" -> 555: minutes since midnight, as the solver counts.
+export const minutesOf = (iso: string) => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
 
 // The same date and offset as `iso`, at `minutes` past midnight.
 export function atMinutes(iso: string, minutes: number): string {

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { atMinutes, getScenario, postPlan, postReplan, type Order, type Plan, type PlanRequest, type Strategy } from "./api";
+import DriverTimeline from "./components/DriverTimeline";
 import MapView from "./components/MapView";
 import MetricsCompare from "./components/MetricsCompare";
 import RunList from "./components/RunList";
@@ -16,6 +17,7 @@ export default function App() {
   const [request, setRequest] = useState<PlanRequest | null>(null);
   const [plans, setPlans] = useState<Partial<Record<Strategy, Plan>>>({});
   const [moved, setMoved] = useState<Set<string>>(new Set());
+  const [offline, setOffline] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,6 +43,7 @@ export default function App() {
       setRequest(scenario);
       setPlans({});
       setMoved(new Set());
+      setOffline(new Set());
       setNow(480);
       const strategies: Strategy[] = ["baseline", "greedy", "full"];
       await Promise.all(strategies.map(async (s) => {
@@ -49,22 +52,31 @@ export default function App() {
       }));
     });
 
-  // A click on the map: a new order placed now, then replan on top of the full plan.
-  const onAdd = (lat: number, lng: number) => {
+  // Replan the full plan at now, on top of the last one, and highlight what moved.
+  const replanWith = (label: string, next: PlanRequest, out: Set<string>) => {
     const previous = plans.full;
-    if (!request || !previous || busy) return;
-    run("Replanning…", async () => {
-      const added = request.orders.filter((o) => o.id.startsWith("new")).length + 1;
-      const order: Order = {
-        id: `new${added}`, lat, lng, size: 1, refrigerated: fridge, placed_at: nowIso,
-      };
-      const next = { ...request, orders: [...request.orders, order] };
-      const plan = await postReplan(next, nowIso, previous);
+    if (!previous || busy) return;
+    run(label, async () => {
+      const plan = await postReplan(next, nowIso, previous, [...out]);
       setRequest(next);
+      setOffline(out);
       setPlans((p) => ({ ...p, full: plan }));
       setMoved(movedOrders(previous, plan));
       setStrategy("full");
     });
+  };
+
+  // A click on the map: a new order placed now.
+  const onAdd = (lat: number, lng: number) => {
+    if (!request) return;
+    const added = request.orders.filter((o) => o.id.startsWith("new")).length + 1;
+    const order: Order = { id: `new${added}`, lat, lng, size: 1, refrigerated: fridge, placed_at: nowIso };
+    replanWith("Replanning…", { ...request, orders: [...request.orders, order] }, offline);
+  };
+
+  // A driver stops now: they finish the run they're on, the rest of their orders move.
+  const onOffline = (id: string) => {
+    if (request) replanWith(`Replanning without ${id}…`, request, new Set([...offline, id]));
   };
 
   const shown = plans[strategy];
@@ -91,10 +103,18 @@ export default function App() {
             <MetricsCompare plans={plans} />
             {moved.size > 0 && (
               <p className="mt-1 text-xs text-gray-500">
-                full includes the orders added on the map; baseline and greedy don't. {moved.size} orders moved
+                full includes the replans (orders added, drivers offline); baseline and greedy don't. {moved.size} orders moved
                 in the last replan (pulsing).
               </p>
             )}
+          </section>
+        )}
+        {request && shown && (
+          <section>
+            <h2 className="mb-1 text-sm font-medium text-gray-600">Driver day ({strategy})</h2>
+            <DriverTimeline plan={shown} drivers={request.drivers} now={now} offline={offline}
+              canGoOffline={strategy === "full" && !!plans.full && !busy && offline.size < request.drivers.length - 1}
+              onOffline={onOffline} />
           </section>
         )}
         {request && shown && (
