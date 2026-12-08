@@ -27,7 +27,7 @@ The design was settled before any code, in six rounds of "grilling" with Claude 
 | "Delivered" | `arrival + service`, used for lateness, the fridge rule and average delivery. | One definition in three places leaves nothing inconsistent. |
 | OSRM setup | Local OSRM in Docker on a Houston extract, assumed always up: no retries or fallback. | The public demo server is rate-limited and outside our control. |
 | Run departure | `max(driver back, latest ready_at in the run) + loading`. | "Wait for one more order or leave now?" becomes a choice about which orders share a run, priced by the checking function. |
-| Replan freeze | Departed runs are frozen. Every run that hasn't left is re-planned with the new orders. | No driver has left with those orders, so reshuffling them costs nothing. |
+| Replan freeze | Departed runs are frozen. Every run that hasn't left is re-planned with the new orders. | No driver has left with those orders, so reshuffling them costs nothing. (Changed after measuring: frozen from the start of loading, see below.) |
 | Baseline | Orders by `placed_at`, each to the driver who can leave soonest, same hard rules and checking function. | Sharing the checking function makes the comparison like for like. |
 | Real-world noise | A seeded simulator replays each plan 500 times with traffic and handoff noise. A fridge buffer makes the planner aim under 60. | The solver stays deterministic, and "what happens on a bad day" gets a measured answer. (Buffer default later set to 10 by measurement, see the README.) |
 
@@ -64,7 +64,7 @@ The design was settled before any code, in six rounds of "grilling" with Claude 
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Frontend | React + Vite + TypeScript + Tailwind + react-leaflet, built to static files and served by FastAPI. | One `docker compose up`, one URL. Nothing to render server-side. |
-| The page | Map plus sidebar, driver colors, numbered stops, fridge and late markers, three-strategy metrics, live replan. Driver timeline only if time allows. | Everything the demo needs to show the algorithm working. |
+| The page | Map plus sidebar, driver colors, numbered stops, fridge and late markers, three-strategy metrics, live replan. Driver timeline only if time allows. (Built later, with an offline button.) | Everything the demo needs to show the algorithm working. |
 | Road lines | The API fetches each run's road path after solving. The solver never sees it. | Straight lines through buildings look wrong. |
 | Tooling | uv, Python 3.12, ruff, pytest, npm. | Fast and current. |
 | Workflow | Claude writes the code; I review and confirm every piece before it's committed. | The brief evaluates judgment and understanding, so the AI Usage section describes this loop honestly. |
@@ -75,9 +75,20 @@ The design was settled before any code, in six rounds of "grilling" with Claude 
 | --- | --- | --- |
 | Order arrival | Orders arrive through the day (08:00–14:00), ready 10 min after placement. | This is what makes batching and replan matter. |
 | Fair metrics | Add Delivered and Drive per delivery. | The baseline drops orders at 200, and raw totals would flatter it for delivering less. |
-| Offline planning | `/plan` sees the whole day up front, stated as an assumption. Rolling evaluation is a next step. | The standard offline benchmark. Saying so first shows judgment. |
+| Offline planning | `/plan` sees the whole day up front, stated as an assumption. Rolling evaluation is a next step. | The standard offline benchmark. Saying so first shows judgment. (Measured later, see below.) |
 | Replan inputs | `orders` is the full day's list. 422 if a new order is placed after `now`. Replan always uses the full strategy. | Whole-day metrics need every order. An order can't be new before it exists. |
 | Input caps | At most 500 orders and 50 drivers per request. | Construction is O(n³); one large POST could stall the server. |
 | Runtime chart | Measure 400 orders; if one run takes over a minute, stop the chart at 300. | (Measured: 227 s, so it stops at 300.) |
 | CI | Ruff and unit tests on every push. | About 15 lines, and reviewers see a green check. |
 | Worked example | The 2-run, 5-stop day is the README's hand trace and an exact test. | One example serves the design, the README, a test and the interview. |
+
+## After the build: the cut features
+
+The driver timeline, the rolling evaluation and the offline driver were cut for time, then built afterwards.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Replan freeze | A run is frozen once its loading has begun, not once it has left. | Found by the rolling evaluation: re-planning a run being loaded restarted its loading, and with orders arriving faster than a run loads, runs rarely left (one 200-order day delivered 76 orders). |
+| Driver offline | `offline` driver IDs in `/replan`. The driver finishes the run they're loading or driving and gets no new run; their other orders are re-planned. At least one driver stays on shift. | Keeps the frozen-run rule intact and the medicine moving. Turning back mid-run would need items returned to the pharmacy and a fresh fridge window, which the model doesn't have. |
+| Rolling evaluation | Replay each scenario with a replan at every `placed_at`, compared with one offline `/plan`; report late minutes too. | Measures the offline assumption. (Measured: rolling is less late and drives more at 200 orders, so the offline search leaves lateness on the table.) |
+| Driver timeline | Plain divs in the sidebar, one row per driver; bars start at departure, so loading isn't drawn. | No new dependency and no API change: every time it needs is already in the response. |

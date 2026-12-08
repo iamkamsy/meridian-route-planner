@@ -30,7 +30,7 @@ Then open <http://localhost:8000> for the map and <http://localhost:8000/docs> f
 
 The first start downloads the Texas OpenStreetMap extract (about 730 MB), cuts it to a box around Houston and builds the routing graph. That takes a few minutes and happens once: the graph lives in a Docker volume, so later starts take seconds.
 
-**In the UI:** pick a size and seed and press Plan. Each driver's runs are drawn in their own color on real roads, stops are numbered in delivery order, fridge orders have a snowflake and late stops a red ring. The metrics panel compares all three strategies. To re-plan, move the "now" slider into the day and click the map to drop a new order: runs that already left turn dashed, and orders that moved pulse.
+**In the UI:** pick a size and seed and press Plan. Each driver's runs are drawn in their own color on real roads, stops are numbered in delivery order, fridge orders have a snowflake and late stops a red ring. The metrics panel compares all three strategies. To re-plan, move the "now" slider into the day and click the map to drop a new order: runs that already left turn dashed, and orders that moved pulse. The driver timeline shows each driver's day as a row: a bar per run, a white tick per delivery (red if late) and a line at "now". Its **offline** button takes a driver off shift at "now" and re-plans their remaining orders onto the others.
 
 **Without Docker** (unit tests, no OSRM needed):
 
@@ -45,6 +45,7 @@ uv run pytest
 uv run pytest -m integration          # the real-OSRM tests, from the host
 uv run python -m eval.evaluate        # results table, metric charts, runtime chart
 uv run python -m eval.sweeps          # slack and fridge-buffer sweeps
+uv run python -m eval.rolling         # offline /plan vs. replanning as orders arrive
 uv run python scripts/calibrate.py    # straight-line vs. road-time calibration
 ```
 
@@ -79,7 +80,7 @@ Promises are soft on purpose. A pharmacy would rather deliver late than not at a
 - **Promises have no earliest time.** "By 3:30", not a slot, so drivers never wait at a door.
 - **Capacity is one number.** Orders are size 1, 2 or 3 (small, medium, large); drivers carry 12 units by default. There's no separate cooler limit.
 - **Travel times are OSRM's free-flow road times, rounded up to whole minutes.** Real roads, no traffic model. Rounding up makes ETAs err late, never early. OSRM is assumed to always be available.
-- **`/plan` is offline:** it sees every order of the day up front, including ones placed later. `ready_at` stops an order leaving before it exists, but earlier runs can still be shaped around it. `/replan` is the online path.
+- **`/plan` is offline:** it sees every order of the day up front, including ones placed later. `ready_at` stops an order leaving before it exists, but earlier runs can still be shaped around it. `/replan` is the online path, and [offline vs. rolling planning](#offline-vs-rolling-planning) measures the difference.
 - **Data is synthetic:** a made-up central Houston pharmacy with customers in 3–5 clusters within 12 km, sizes 60/30/10%, 15% refrigerated, drivers on 08:00–16:00 shifts.
 
 ## How it works
@@ -125,9 +126,13 @@ Everything is deterministic: ties go to the lowest ID, scans run in ID order and
 
 ### Re-planning
 
-`POST /api/replan` takes the day's full order list, the current time and the previous plan. Runs that have **already left** are frozen exactly as they were: the driver is on the road with those orders. Each driver becomes available again at `max(now, shift start, return from their last frozen run)`. Everything else, meaning runs still on paper plus the new orders, is planned again with the full strategy.
+`POST /api/replan` takes the day's full order list, the current time and the previous plan. Runs whose **loading has started** by `now` are frozen exactly as they were: the driver is loading or on the road with those orders. Each driver becomes available again at `max(now, shift start, return from their last frozen run)`. Everything else, meaning runs still on paper plus the new orders, is planned again with the full strategy.
 
-Only departed runs are frozen because a run that hasn't left is just a plan: reshuffling it costs nobody anything, and the new order gets the best spot rather than a squeezed one. The request is self-contained, so there's no database and nothing to drift out of sync.
+A run that hasn't started loading is just a plan: reshuffling it costs nobody anything, and the new order gets the best spot rather than a squeezed one. The request is self-contained, so there's no database and nothing to drift out of sync.
+
+The design originally froze only runs that had **left**. The rolling evaluation showed why that's wrong: a run being loaded was re-planned from `now`, which restarted its loading. At 200 orders a new order arrives about every 2 minutes and a run takes 6+ minutes to load, so runs kept getting pushed back and rarely left; one replayed day delivered 76 of 200 orders. Freezing from the start of loading fixed it, and a test pins it.
+
+**A driver goes offline.** The optional `offline` list names drivers who stop at `now`. Each one finishes the run they're loading or driving (it's frozen like any other) and gets no new run, so their orders that hadn't left go to the other drivers through the same replan. Finishing the run rather than turning back keeps the medicine moving: items brought back to the pharmacy would need re-checking and a fresh fridge window, which the model doesn't have. At least one driver must stay on shift.
 
 ### Complexity
 
@@ -197,6 +202,24 @@ What the table says:
 - **200 orders on 8 drivers is a stretched day.** Even the full planner delivers most orders after their promise there. Promises use the slack tuned on 50-order days (12.5 orders per driver; see below), and at 25 orders per driver most of them can't be kept. The planner delivers everything anyway, as late as it must, because the objective ranks unassigned orders above lateness. A real pharmacy would add a driver or promise later on busy days.
 - **Batching makes some customers wait.** Average delivery time isn't in the objective: the planner cares that each order beats its promise, then about driving. So at 10 orders the average rises from 32 to 42 min against the baseline, because an order may wait for others to share its run.
 
+### Offline vs. rolling planning
+
+`/plan` sees the whole day at 08:00, which a real pharmacy can't. [eval/rolling.py](eval/rolling.py) replays each scenario the way a dispatcher would live it: at every order's `placed_at` it calls replan with only the orders placed so far, so runs commit as they're loaded and later orders have to fit around them. Same scenarios, full strategy, 5 seeds; both deliver every order ([full table](eval/results/rolling.md)):
+
+| Orders | Planning | Total drive (min) | Late deliveries | Late minutes | Avg delivery (min) |
+| --- | --- | --- | --- | --- | --- |
+| 10 | offline | 159.8 ± 20.8 | 0.8 ± 1.3 | 22.0 ± 39.9 | 41.8 ± 8.7 |
+| 10 | rolling | 173.6 ± 30.1 | 0.4 ± 0.9 | 1.0 ± 2.2 | 35.9 ± 4.7 |
+| 50 | offline | 715.8 ± 96.0 | 2.4 ± 4.8 | 23.6 ± 52.2 | 43.9 ± 2.5 |
+| 50 | rolling | 734.4 ± 97.6 | 1.8 ± 3.5 | 4.8 ± 10.2 | 43.7 ± 2.8 |
+| 200 | offline | 1804.4 ± 110.2 | 142.0 ± 5.6 | 2568.8 ± 624.7 | 64.0 ± 4.1 |
+| 200 | rolling | 2095.2 ± 122.8 | 124.8 ± 21.0 | 1585.8 ± 478.2 | 58.8 ± 3.5 |
+
+- **Knowing the future buys less driving, not a better plan.** I expected the offline plan to be a ceiling for the rolling one. It isn't: at 200 orders the rolling replay is late on 17 fewer stops with 38% fewer late minutes (the objective's second term), and drives 16% more. At 10 and 50 orders lateness is within noise and rolling drives 3–9% more.
+- **Why, most likely:** offline construction sees the whole day, and on an overloaded day it packs orders into fewer, longer runs (about 45 against 58 at 200 orders). Local search moves one order at a time and can open a new run only at the end of a driver's day, so it can't split a packed run in the middle. Rolling commits smaller runs as orders arrive, which sends drivers out sooner.
+- **So the 200-order `full` row in the main table isn't the best this planner can do.** Two cheap fixes: a move that splits a run, or starting the offline search from the rolling plan and keeping whichever scores better.
+- **Replaying is fast:** a 200-order day is about 200 replans and takes 2–3 s, because each replan only re-plans what hasn't started loading.
+
 ### Real-world noise
 
 [meridian/simulate.py](meridian/simulate.py) replays a finished plan 500 times with randomness the planner doesn't see: each leg × a lognormal factor (median 1, σ 0.2, so delays are likelier than speedups), handoffs around 3 min with 10% of stops taking 5 min longer, and late returns pushing back the driver's next run. It keeps the runs and stop order fixed and only lets the times move, through `simulate_day`, so a breach here is judged against the real 60-minute limit.
@@ -244,11 +267,11 @@ FastAPI, with interactive docs at `/docs`. Handlers only parse, call the planner
 | --- | --- | --- | --- |
 | `GET` | `/api/scenario` | `size` (1–500), `seed`, optional `drivers` | A synthetic day as a `PlanRequest`, with every `ready_at` and `promised_by` filled in |
 | `POST` | `/api/plan` | `PlanRequest`; `?strategy=baseline\|greedy\|full` (default `full`) | `PlanResponse`: runs with stops and ETAs, unassigned orders with reasons, metrics, and each run's road path |
-| `POST` | `/api/replan` | `ReplanRequest`: the `PlanRequest` fields plus `now` and `previous_plan` | `PlanResponse` for the whole day, departed runs unchanged |
+| `POST` | `/api/replan` | `ReplanRequest`: the `PlanRequest` fields plus `now`, `previous_plan` and optional `offline` (driver IDs that stop at `now`) | `PlanResponse` for the whole day, runs that started loading unchanged |
 
 Times on the wire are ISO-8601 with an offset (`2026-11-24T09:15:00-06:00`) and come back on the same date and offset. Inside the solver everything is integer minutes since midnight. Plain integer minutes are also accepted, and then returned.
 
-**Errors.** Bad input is a `422` from the Pydantic models, which are the trust boundary: duplicate IDs, coordinates out of range, a shift ending before it starts, `promised_by` before `ready_at`, times on different dates, an unknown strategy, `previous_plan` naming unknown IDs, a new order placed after `now`, or more than 500 orders or 50 drivers. The size caps keep one request from stalling the server, since construction is O(n³). An order that can't be served is **not** an error: it comes back in `unassigned` with its reason code.
+**Errors.** Bad input is a `422` from the Pydantic models, which are the trust boundary: duplicate IDs, coordinates out of range, a shift ending before it starts, `promised_by` before `ready_at`, times on different dates, an unknown strategy, `previous_plan` naming unknown IDs, a new order placed after `now`, `offline` naming an unknown driver or every driver, or more than 500 orders or 50 drivers. The size caps keep one request from stalling the server, since construction is O(n³). An order that can't be served is **not** an error: it comes back in `unassigned` with its reason code.
 
 ## Design decisions
 
@@ -276,7 +299,7 @@ I accepted it rather than tuning it, because:
 ## Testing
 
 ```bash
-uv run pytest                                          # 192 tests, ~35 s, no Docker or network
+uv run pytest                                          # 199 tests, ~45 s, no Docker or network
 docker compose run --rm app pytest -m integration      # 3 tests against the real OSRM
 ```
 
@@ -287,7 +310,7 @@ Unit tests use small hand-written travel matrices, so every expected number can 
 | [test_schedule.py](tests/test_schedule.py) | `simulate_day` on hand-traced days: the worked example minute for minute, departure waits for the last `ready_at`, a fridge stop at exactly 50 min passes and at 51 fails, shift-end and capacity violations are reported |
 | [test_constraints.py](tests/test_constraints.py) | **The brief's three rules, for every strategy, across seeds 0–19 at 10 and 50 orders:** no run over its driver's capacity, every refrigerated stop within the limit, and every order exactly once, either in a run or in `unassigned` with a reason. Plus one deliberately impossible order per reason code, determinism, and "full never scores worse than greedy" |
 | [test_improve.py](tests/test_improve.py) | 2-opt untangles a zig-zag run (100 → 80 min), relocate moves an order out of the wrong run (128 → 88 min), moves that break shift end or capacity are refused, a left-out order is re-inserted |
-| [test_replan.py](tests/test_replan.py) | Departed runs come back unchanged, no new run leaves before `now` or before its driver is back, every new order is placed or reported, and re-planning at shift start equals a fresh plan |
+| [test_replan.py](tests/test_replan.py) | Departed runs come back unchanged, and so does a run still being loaded when a new order arrives; no new run leaves before `now` or before its driver is back; every new order is placed or reported; re-planning at shift start equals a fresh plan; an offline driver keeps only the runs they'd started and their other orders go to the rest; `offline` must name known drivers and leave one on shift |
 | [test_baseline.py](tests/test_baseline.py) | One stop per run, orders in the order placed, the same hard rules |
 | [test_api.py](tests/test_api.py) | Every 422 case, one test each; the response shape for each strategy; an ISO round trip on another date and offset; same seed, same scenario; replan over HTTP. OSRM is swapped for a fake through FastAPI's dependency override |
 | [test_simulate.py](tests/test_simulate.py) | With the noise turned off, the replay equals the plan; the same seed gives the same statistics |
@@ -322,15 +345,14 @@ How I kept it understandable, and checked it was right:
 
 ## What I'd do next
 
-- **Rolling evaluation:** replay the day in time order, calling `/replan` as each order is placed, and compare with the offline `/plan` to measure what knowing the future is worth. Replan, the generator and the metrics already exist, so it's an evaluation loop, not a new algorithm.
-- **A driver goes offline:** their unfinished orders return to the pool through the same replan path (assuming the items go back to the pharmacy).
+- **Close the gap the rolling evaluation found:** a move that splits a packed run, or start the offline search from the rolling plan and keep the better one ([why](#offline-vs-rolling-planning)).
+- **A driver who stops mid-run:** an offline driver now finishes the run they're on. Turning back would need the items returned to the pharmacy and a fresh fridge window.
 - **Faster search for larger days:** neighbor lists, incremental re-simulation from the changed run onward, then numba. Also OSRM's CH algorithm and one shared matrix per request for the UI.
 - **Regret insertion:** place first the order that would lose the most if its best spot were taken. Usually better than urgency order, but more to build and explain.
 - **A swap move** (two orders in different runs trade places), which catches cases relocate can't.
 - **Cooler capacity** as its own limit, checked in the same function.
 - **Live ETAs** from driver GPS, and a traffic-aware travel source.
 - **An OR-Tools comparison**, with drivers duplicated per possible trip since OR-Tools doesn't model multi-trip directly.
-- **A driver timeline** in the UI: one row per driver, one bar per run.
 
 ## Repo layout
 
@@ -344,11 +366,11 @@ meridian/           the engine (one module per section above)
   construct.py        greedy cheapest insertion
   improve.py          2-opt, relocate, re-insert
   baseline.py         one order per trip
-  replan.py           freeze departed runs, re-plan the rest
+  replan.py           freeze runs that started loading, re-plan the rest, drivers going offline
   scenario.py         seeded synthetic Houston days
   simulate.py         noisy replays of a finished plan
   api.py              FastAPI routes, serves the built frontend
-eval/               evaluate.py, sweeps.py, results/ (committed)
+eval/               evaluate.py, sweeps.py, rolling.py, results/ (committed)
 scripts/            calibrate.py
 frontend/           React + Vite + TypeScript + Tailwind + Leaflet
 osrm/prepare.sh     builds the Houston routing graph
