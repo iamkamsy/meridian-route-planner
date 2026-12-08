@@ -25,5 +25,18 @@ services:
       interval: 5s
       retries: 12
 
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false  # every setting has a default
+    environment:
+      OSRM_URL: http://osrm:5000  # by service name, whatever .env says for host runs
+    depends_on:
+      osrm:
+        condition: service_healthy
+
 volumes:
   osrm-data:
