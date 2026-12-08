@@ -4,6 +4,7 @@ import numpy as np
 
 from meridian.models import Driver, Order, PlanRequest, PlanResponse
 from meridian.settings import PlanConfig
+from meridian.travel import straight_line  # noqa: F401  (re-exported for the tests)
 
 CFG = PlanConfig()
 
@@ -37,17 +38,6 @@ def fake_travel(T):
         return np.array(T, dtype=np.int32)
 
     return travel
-
-
-def straight_line(points) -> np.ndarray:
-    """Test-only matrix from coordinates: haversine km x 1.3 at 40 km/h, whole minutes."""
-    lat, lng = np.radians(np.array(points)).T
-    a = (
-        np.sin((lat[:, None] - lat) / 2) ** 2
-        + np.cos(lat[:, None]) * np.cos(lat) * np.sin((lng[:, None] - lng) / 2) ** 2
-    )
-    km = 2 * 6371 * np.arcsin(np.sqrt(a))
-    return np.ceil(km * 1.3 / 40 * 60).astype(np.int32)
 
 
 def request_of(orders, drivers=None) -> PlanRequest:
