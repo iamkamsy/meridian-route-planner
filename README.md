@@ -261,16 +261,7 @@ The design was settled before any code, in six rounds of questions; [docs/decisi
 - **Defaults chosen from data:** the 30-minute promise slack and the 10-minute fridge buffer both come from sweeps.
 - **A self-contained `/replan`**, with no database.
 
-### Decisions made after measuring
 
-| Decision | Why |
-| --- | --- |
-| **Fridge buffer default 10 min** (was 5) | See [why 10](#why-the-fridge-buffer-is-10-minutes): roughly one noisy day in four breached at 5, under one in ten at 10, with no measurable extra driving. |
-| **Promise slack default 30 min** (was a guessed 45) | The smallest slack with a late rate ≤ 5% on 50 orders. It passes narrowly, and one seed of five is still 22% late at 30. |
-| **The runtime chart stops at 300 orders** | The rule set in advance: if 400 orders takes over about a minute, stop at 300. It took 227 s with the full strategy (greedy alone: 7.8 s). |
-| **The UI's 36-second wait at 200 orders is accepted** | See below. |
-| **OpenStreetMap tiles, greyed in CSS,** instead of CARTO Positron | CARTO's basemaps now need an account key. OSM's standard tiles don't, and one CSS rule greys only the tiles so the routes stand out. |
-| **No driver timeline in the UI** | It was the first thing to cut if the schedule slipped. The run list shows the same multi-trip structure. |
 
 #### Why the UI's 200-order wait is accepted
 
@@ -304,17 +295,15 @@ Unit tests use small hand-written travel matrices, so every expected number can 
 
 ## AI usage
 
-I used Claude (Anthropic) throughout, in two different ways: to stress-test the design, and to write the code.
 
-### The design was "grilled" in chat
+### The design 
 
-Before any code, I spent four days (Nov 12–15) in a chat with Claude working through the design in six rounds: foundations, rules and data, the algorithm, the API, the frontend and workflow, and a final readiness review. Claude's job was to ask one pointed question at a time and lay out the options; my job was to make each call and say why. Several questions came back in a later round once their consequences were clearer (the promise formula, the improvement moves, calibration).
+Before any code, I spent four days in a chat with Claude working through the design in six rounds: foundations, rules and data, the algorithm, the API, the frontend and workflow, and a final readiness review. Claude's job was to ask one pointed question at a time; my job was to make each call and say why. Several questions came back in a later round once their consequences were clearer (the promise formula, the improvement moves, calibration).
 
-That conversation isn't in this repo, and a chat transcript would be a poor record anyway: the useful part is what was decided and why. So every settled answer went into a design document as it was made, one row per decision with its reason. That record is [docs/decisions.md](docs/decisions.md), and it's what this README's design sections are built from. Where a later measurement changed a decision, both the original call and the measured value are there.
+Every settled answer went into a design document as it was made, one row per decision with its reason. That record is [docs/decisions.md](docs/decisions.md), and it's what this README's design sections are built from. Where a later measurement changed a decision, both the original call and the measured value are there.
 
 ### The code was written by Claude and reviewed by me
 
-My first plan was to write the checking function and the insertion logic myself and use AI only for scaffolding. In Round 5 I changed that: once OSRM, Docker, the noise simulator and the map UI moved into the core, the work no longer fit the two weeks by hand. From then on Claude wrote the code, phase by phase, from the design doc and a written plan for each phase, and I reviewed every piece before it was committed. Each phase's changes were also logged with their reasons as they were made.
 
 How I kept it understandable, and checked it was right:
 
