@@ -1,10 +1,12 @@
 """The HTTP layer. Handlers only parse, call the planner or replan, add road paths, return."""
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Query
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from meridian.models import PlanRequest, PlanResponse, ReplanRequest
@@ -15,6 +17,7 @@ from meridian.settings import get_settings
 from meridian.travel import Travel, get_travel
 
 DEMO_DAY = datetime(2026, 11, 24, tzinfo=timezone(timedelta(hours=-6)))  # Houston, CST
+FRONTEND = Path(__file__).parent.parent / "frontend" / "dist"
 
 app = FastAPI(title="Meridian Route Planner")
 TravelDep = Annotated[Travel, Depends(get_travel)]
@@ -60,3 +63,7 @@ def _with_roads(response: PlanResponse, request: PlanRequest, travel: Travel) ->
 def _json(model: BaseModel, origin: datetime | None) -> JSONResponse:
     """Serialize with times on the request's date and offset (plain minutes if it had none)."""
     return JSONResponse(model.model_dump(mode="json", context={"origin": origin}))
+
+
+if FRONTEND.is_dir():  # after the /api routes, so they win
+    app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="frontend")
